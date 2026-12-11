@@ -19,12 +19,12 @@
 // ---------------------------------------------------------------------------------------------------------------
 
 #define MAX_PLAYERS 8
-typedef struct { char key[13]; char name[23]; char client[23]; char now[27]; uint8_t kind, playing; } Player;
+typedef struct { char key[13]; char name[24]; char client[24]; char now[40]; uint8_t kind, playing; } Player;
 static Player P[MAX_PLAYERS];
 static int s_np;
 static bool s_have_list;
 
-static struct { char key[13]; char title[41]; char sub[41]; int8_t state; int32_t pos, dur; int16_t vol; uint8_t flags; time_t at; } N;
+static struct { char key[13]; char title[64]; char sub[64]; int8_t state; int32_t pos, dur; int16_t vol; uint8_t flags; time_t at; } N;
 static int s_status = -1;                 // -1 nothing yet, 0 fine, 1 not set up / signed out, 2 problem, 3 working
 static char s_status_text[112];
 static int s_back = 10, s_fwd = 30;       // seconds UP / DOWN skip in Playback (from the settings)
@@ -245,7 +245,18 @@ static char *field(char **p) {
   if (*t) { *t = 0; *p = t + 1; } else *p = NULL;
   return s;
 }
-static void copy(char *d, const char *s, size_t n) { strncpy(d, s, n - 1); d[n - 1] = 0; }
+// Copies text into a fixed buffer without leaving half a UTF-8 character at the end, which Pebble won't draw.
+static void copy(char *d, const char *s, size_t n) {
+  strncpy(d, s, n - 1); d[n - 1] = 0;
+  if (strlen(s) < n) return;
+  size_t i = n - 1;
+  while (i > 0 && (d[i - 1] & 0xC0) == 0x80) i--;                 // back over continuation bytes
+  if (i > 0 && (d[i - 1] & 0x80)) {                                // a lead byte: is its character complete?
+    unsigned char c = d[i - 1];
+    size_t need = c >= 0xF0 ? 4 : c >= 0xE0 ? 3 : 2;
+    if ((n - 1) - (i - 1) < need) d[i - 1] = 0;
+  }
+}
 
 static void parse_list(char *txt, int count) {
   s_np = 0;
@@ -437,15 +448,20 @@ static void remote_draw(Layer *l, GContext *ctx) {
   graphics_fill_rect(ctx, GRect(x, y + 4, 4, 12), 2, GCornersAll);
   text(ctx, pl ? pl->name : "Player", F14B, GRect(x + 8, y, w - 8, 18), GTextAlignmentLeft, C_DEEP);
   y += 18;
-  wrap(ctx, N.title, F24B, GRect(x, y, w, s_big ? 60 : 54), GTextAlignmentLeft, GColorBlack);
-  GSize ts = graphics_text_layout_get_content_size(N.title, F24B, GRect(0, 0, w, s_big ? 60 : 54), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
+  // how far in sits at a fixed height; the title gets two lines, and the album or episode two, only when they fit above it
+  int by = PBL_IF_ROUND_ELSE(b.size.h * 57 / 100, b.size.h - (s_big ? 74 : 66));
+  int th = s_big ? 60 : 54;
+  if (N.sub[0] && (by - 18) - y - th - 2 < 19) th = 30;
+  wrap(ctx, N.title, F24B, GRect(x, y, w, th), GTextAlignmentLeft, GColorBlack);
+  GSize ts = graphics_text_layout_get_content_size(N.title, F24B, GRect(0, 0, w, th), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
   y += ts.h + 2;
-  wrap(ctx, N.sub, F14, GRect(x, y, w, 34), GTextAlignmentLeft, C_SUB);
-  GSize ss = graphics_text_layout_get_content_size(N.sub, F14, GRect(0, 0, w, 34), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
+  int sh = (by - 18) - y - 2;
+  sh = sh >= 34 ? 34 : 17;
+  wrap(ctx, N.sub, F14, GRect(x, y, w, sh), GTextAlignmentLeft, C_SUB);
+  GSize ss = graphics_text_layout_get_content_size(N.sub, F14, GRect(0, 0, w, sh), GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft);
   y += ss.h + 4;
 
   // how far in: Playing / Paused, the bar, then the time so far and the length
-  int by = PBL_IF_ROUND_ELSE(b.size.h * 57 / 100, b.size.h - (s_big ? 74 : 66));
   if (y > by - 4) by = y + 2;
   const char *st = N.state == 1 ? "Playing" : N.state == 2 ? "Paused" : N.state < 0 ? "Gone" : "Stopped";
   text(ctx, st, F14B, GRect(x, by - 18, w, 18), GTextAlignmentLeft, N.state == 1 ? C_VIOLET : C_SUB);
@@ -606,7 +622,7 @@ static void init(void) {
   window_set_click_config_provider(s_remote_w, remote_clicks);
 
   app_message_register_inbox_received(inbox);
-  app_message_open(512, 64);
+  app_message_open(1024, 64);   // room for 8 players with long names
   tick_timer_service_subscribe(SECOND_UNIT, tick);
 
   window_stack_push(s_list_w, false);

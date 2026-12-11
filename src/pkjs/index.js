@@ -7,7 +7,7 @@
 // and so on) and sends them playback, volume and navigation commands from the watch. Every request carries the token
 // in Jellyfin's standard "Authorization: MediaBrowser ..." header.
 
-var VERSION = '1.0.0';
+var VERSION = '1.0.1';
 var LIST_POLL_MS = 5000;     // the players list, while it is on screen
 var PLAYER_POLL_MS = 2000;   // the player being controlled
 var TICKS = 10000000;        // Jellyfin times are in 100-nanosecond ticks
@@ -157,9 +157,25 @@ function positionTicks(s) {
 // Messages to the watch
 // ---------------------------------------------------------------------------------------------------------------
 
-function clip(s, n) {
+// Trims text to fit the watch's buffers, which count UTF-8 bytes (not characters) and need room for the final NUL.
+// Cutting by characters let a song like "Don\u2019t Stop Me Now" be cut in the middle of the \u2019, and Pebble draws
+// nothing at all for text that ends in half a character.
+function utf8Len(c, next) {
+  if (c < 0x80) return 1;
+  if (c < 0x800) return 2;
+  if (c >= 0xD800 && c <= 0xDBFF && next >= 0xDC00 && next <= 0xDFFF) return 4;   // a pair: an emoji and the like
+  return 3;
+}
+function clip(s, size) {
   s = String(s == null ? '' : s).replace(/[\t\r\n]+/g, ' ').trim();
-  return s.length > n ? s.slice(0, n - 1) + '\u2026' : s;
+  var max = size - 1, used = 0, i = 0, cut = -1;
+  while (i < s.length) {
+    var n = utf8Len(s.charCodeAt(i), s.charCodeAt(i + 1)), w = n === 4 ? 2 : 1;
+    if (cut < 0 && used + n > max - 3) cut = i;                       // where the text stops if an ellipsis is needed
+    if (used + n > max) return s.slice(0, cut) .replace(/\s+$/, '') + '\u2026';
+    used += n; i += w;
+  }
+  return s;
 }
 
 var queue = [], sending = false;
@@ -176,15 +192,15 @@ function pump() {
   })();
 }
 
-function status(code, text) { send({ STATUS: code, TEXT: clip(text, 110) }); }
+function status(code, text) { send({ STATUS: code, TEXT: clip(text, 112) }); }
 
 var lastList = '';
 function sendList(force) {
   var lines = players.slice(0, 8).map(function (s) {
     var item = s.NowPlayingItem;
     var playing = item ? ((s.PlayState || {}).IsPaused ? 2 : 1) : 0;
-    return [key(s), clip(s.DeviceName || s.Client || 'Player', 22), clip(s.Client || '', 22),
-      clip(item ? titleText(item) : '', 26), kindOf(s), playing].join('\t');
+    return [key(s), clip(s.DeviceName || s.Client || 'Player', 24), clip(s.Client || '', 24),
+      clip(item ? titleText(item) : '', 40), kindOf(s), playing].join('\t');
   });
   var text = lines.join('\n');
   if (!force && text === lastList) return;
@@ -207,7 +223,7 @@ function sendNow(force) {
   var sig = [openKey, state, title, sub, dur, vol, flags, Math.round(pos / 5)].join('|');
   if (!force && sig === lastNow) return;
   lastNow = sig;
-  send({ KIND: 2, KEY: openKey, TITLE: clip(title, 40), SUB: clip(sub, 40), STATE: state, POS: pos, DUR: dur, VOL: vol, FLAGS: flags });
+  send({ KIND: 2, KEY: openKey, TITLE: clip(title, 64), SUB: clip(sub, 64), STATE: state, POS: pos, DUR: dur, VOL: vol, FLAGS: flags });
 }
 
 function sendSteps() { var st = steps(); send({ KIND: 3, ARG: st.back, DUR: st.fwd }); }
