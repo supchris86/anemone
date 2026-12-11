@@ -1,0 +1,58 @@
+{
+  "name": "anemone",
+  "author": "supchris86",
+  "version": "1.0.0",
+  "keywords": [
+    "pebble-app"
+  ],
+  "private": true,
+  "dependencies": {},
+  "pebble": {
+    "displayName": "Anemone",
+    "uuid": "48dba226-ad07-4b24-b276-a9bf66aef4ec",
+    "sdkVersion": "3",
+    "projectType": "native",
+    "enableMultiJS": true,
+    "targetPlatforms": [
+      "aplite",
+      "basalt",
+      "chalk",
+      "diorite",
+      "emery",
+      "flint",
+      "gabbro"
+    ],
+    "capabilities": [
+      "configurable"
+    ],
+    "watchapp": {
+      "watchface": false
+    },
+    "messageKeys": [
+      "CMD",
+      "KEY",
+      "ARG",
+      "KIND",
+      "TEXT",
+      "COUNT",
+      "STATUS",
+      "TITLE",
+      "SUB",
+      "STATE",
+      "POS",
+      "DUR",
+      "VOL",
+      "FLAGS"
+    ],
+    "resources": {
+      "media": [
+        {
+          "type": "bitmap",
+          "name": "IMAGE_MENU_ICON",
+          "file": "images/menu_icon.png",
+          "menuIcon": true
+        }
+      ]
+    }
+  }
+}
